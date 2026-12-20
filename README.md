@@ -47,11 +47,11 @@ HookFlow confirms that it has accepted an event before the background worker del
 
 Start Docker Desktop, open PowerShell in the project folder, and start the services with Docker Compose. If you have not created a local environment settings file, copy the example settings first. Wait for PostgreSQL and Redis to report healthy and for the backend, worker, and frontend to start.
 
-| Service | Address |
+| Service | Local access when running |
 |---|---|
-| Dashboard | http://localhost:3000 |
-| API documentation (Swagger) | http://localhost:8000/docs |
-| API health check | http://localhost:8000/health |
+| Dashboard | Port 3000 |
+| API documentation (Swagger) | Port 8000, path `/docs` |
+| API health check | Port 8000, path `/health` |
 
 To stop the services, stop the Compose project without removing its database volume. The database is stored in a Docker volume and remains there when the services stop. Do not remove the volume if you want to keep your data.
 
@@ -69,11 +69,11 @@ The built-in receiver address works only between containers on the Compose netwo
 
 Register a destination first. A real source application submits its event to HookFlow's event API and includes the event type, destination, and event data. The event ID is generated automatically if omitted. Reusing an ID is rejected as a duplicate. HookFlow confirms when the event is saved and queued; check the dashboard to see its final delivery status.
 
-For a real integration, replace localhost with an address the source application can reach. The destination URL must also be reachable from the HookFlow worker.
+For a real integration, configure an address the source application can reach. The destination URL must also be reachable from the HookFlow worker.
 
 ## API overview
 
-Interactive API documentation, including available requests and responses, is at [http://localhost:8000/docs](http://localhost:8000/docs) while the app is running. The API supports health checks, endpoint management, event submission and monitoring, manual retries, and receiver simulation. You can also import the HookFlow collection from the Postman folder into Postman.
+When the app is running, interactive API documentation is available on port 8000 at the `/docs` path. The API supports health checks, endpoint management, event submission and monitoring, manual retries, and receiver simulation. You can also import the HookFlow collection from the Postman folder into Postman.
 
 ## Run the tests
 
