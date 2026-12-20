@@ -10,7 +10,7 @@ HookFlow is a small webhook delivery platform built with FastAPI, PostgreSQL, Re
 
 - Register, update, enable, and disable destination endpoints.
 - Validate and store incoming events.
-- Reject duplicate submissions using a unique `event_id`.
+- Reject duplicate submissions using a unique event ID.
 - Deliver events asynchronously through Celery and Redis.
 - Retry transient delivery failures up to **3 attempts per delivery cycle**, with exponential backoff (5 seconds, then 10 seconds by default).
 - Record delivery status, response code, errors, timing, and attempt history.
@@ -21,19 +21,9 @@ HookFlow is a small webhook delivery platform built with FastAPI, PostgreSQL, Re
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Source["Source application"] -->|"POST event"| API["HookFlow API"]
-    API --> DB[("PostgreSQL")]
-    API -->|"Queue delivery"| Redis[("Redis")]
-    API -->|"202 Accepted"| Source
-    Redis --> Worker["Celery worker"]
-    Worker -->|"HTTP POST + signature"| Destination["Destination application"]
-    Worker -->|"Save attempts and status"| DB
-    Dashboard["React dashboard"] <-->|"Read and manage"| API
-```
+The source application submits an event to the HookFlow API. HookFlow saves it in PostgreSQL and queues delivery through Redis. A Celery worker sends it to the destination and records the result. The React dashboard reads event and endpoint information from the API.
 
-HookFlow returns `202 Accepted` after it accepts an event for processing. The background worker delivers it independently, so the source does not have to wait for the destination. Delivery is **at least once**: destinations should use `event_id` to avoid processing the same event twice.
+HookFlow confirms that it has accepted an event before the background worker delivers it, so the source does not have to wait for the destination. Delivery is **at least once**: destinations should use the event ID to avoid processing the same event twice.
 
 ## Technology
 
@@ -55,15 +45,7 @@ HookFlow returns `202 Accepted` after it accepts an event for processing. The ba
 
 ### Start
 
-In PowerShell, from the project folder:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-docker compose up --build -d
-docker compose ps
-```
-
-Wait for the services to start. PostgreSQL and Redis should report healthy; the backend, worker, and frontend should be running.
+Start Docker Desktop, open PowerShell in the project folder, and start the services with Docker Compose. If you have not created a local environment settings file, copy the example settings first. Wait for PostgreSQL and Redis to report healthy and for the backend, worker, and frontend to start.
 
 | Service | Address |
 |---|---|
@@ -71,114 +53,41 @@ Wait for the services to start. PostgreSQL and Redis should report healthy; the 
 | API documentation (Swagger) | http://localhost:8000/docs |
 | API health check | http://localhost:8000/health |
 
-To stop the services while keeping the database volume:
-
-```powershell
-docker compose down
-```
-
-The database is stored in a Docker volume and is retained when you run `docker compose down`. Avoid `docker compose down -v` if you want to keep that data.
+To stop the services, stop the Compose project without removing its database volume. The database is stored in a Docker volume and remains there when the services stop. Do not remove the volume if you want to keep your data.
 
 ### Try the built-in receiver
 
 1. Open the dashboard and go to **Endpoints**.
-2. Register a destination with this URL (or use the existing built-in receiver if it is already listed):
-
-   ```text
-   http://backend:8000/api/v1/receiver/webhook
-   ```
-
+2. Use the existing built-in receiver if it is listed as a destination. Its container address is intended for use inside the Docker network.
 3. Go to **Test Bench**. Use **Send Test Webhook** to submit an event.
 4. Check **Events**, **Delivery Logs**, and **Received Webhooks** to see what happened.
 5. To see retries, turn on **Simulate Failures** and select a failure mode. Turn it off when finished.
 
-The `backend` hostname is for containers on the Compose network. It is not a public destination URL.
+The built-in receiver address works only between containers on the Compose network; it is not a public destination address.
 
 ## Send an event from a source application
 
-Register a destination first and use its endpoint ID. Then send an event to `POST /api/v1/events`:
+Register a destination first. A real source application submits its event to HookFlow's event API and includes the event type, destination, and event data. The event ID is generated automatically if omitted. Reusing an ID is rejected as a duplicate. HookFlow confirms when the event is saved and queued; check the dashboard to see its final delivery status.
 
-```powershell
-$event = @{
-  event_id = "order-10029"
-  event_type = "order.placed"
-  endpoint_id = 1 # Replace with your registered endpoint ID
-  payload = @{
-    order_id = "ORD-10029"
-    amount = 42.50
-    currency = "USD"
-  }
-  max_retries = 3
-} | ConvertTo-Json -Depth 5
-
-Invoke-RestMethod `
-  -Uri "http://localhost:8000/api/v1/events" `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body $event
-```
-
-The event ID is generated automatically if omitted. Reusing an ID returns `409 Conflict`. The API returns `202 Accepted` when the event is saved and queued; check the dashboard or query the API to see its final delivery status.
-
-For a real integration, replace `localhost` with an address the source application can reach. The destination URL must also be reachable from the HookFlow worker.
+For a real integration, replace localhost with an address the source application can reach. The destination URL must also be reachable from the HookFlow worker.
 
 ## API overview
 
-Interactive request and response examples are available at [http://localhost:8000/docs](http://localhost:8000/docs) while the app is running.
-
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/health` | Check API and database health |
-| `GET`, `POST` | `/api/v1/endpoints` | List or register destinations |
-| `GET`, `PATCH`, `DELETE` | `/api/v1/endpoints/{id}` | View, update, or remove a destination |
-| `POST` | `/api/v1/endpoints/{id}/toggle` | Enable or disable a destination |
-| `POST` | `/api/v1/events` | Submit an event |
-| `GET` | `/api/v1/events` | List and filter events |
-| `GET` | `/api/v1/events/{id}` | View an event and its attempts |
-| `POST` | `/api/v1/events/{id}/retry` | Manually retry a failed event |
-| `GET`, `POST` | `/api/v1/receiver/config` | Read or change receiver simulation settings |
-| `GET` | `/api/v1/receiver/logs` | View recent requests received by the simulator |
-
-You can also import [`postman/HookFlow.postman_collection.json`](postman/HookFlow.postman_collection.json) into Postman.
+Interactive API documentation, including available requests and responses, is at [http://localhost:8000/docs](http://localhost:8000/docs) while the app is running. The API supports health checks, endpoint management, event submission and monitoring, manual retries, and receiver simulation. You can also import the HookFlow collection from the Postman folder into Postman.
 
 ## Run the tests
 
-From the project folder, using the project's Python environment:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest backend\tests -v
-```
-
 The backend tests use an isolated SQLite database and mock outgoing HTTP requests; they do not require Docker services to be running. The maintained test suite has passed **40 tests**.
 
-To build the dashboard separately:
-
-```powershell
-cd frontend
-npm ci
-npm run build
-```
+The dashboard can also be built separately using the frontend's npm scripts.
 
 ## Project layout
 
-```text
-backend/
-  app/
-    api/v1/       API routes for events, endpoints, and the test receiver
-    core/         Settings, database, and Celery configuration
-    models/       SQLAlchemy database models
-    schemas/      Request and response validation
-    services/     Delivery and statistics logic
-    tasks/        Background delivery task
-  tests/          Pytest tests
-frontend/
-  src/
-    components/   Shared dashboard pieces and forms
-    pages/        Overview, events, endpoints, logs, and Test Bench
-    services/     Calls from the dashboard to the API
-postman/          Postman API collection
-docker-compose.yml
-```
+- **Backend application:** API routes, configuration, database models, request validation, delivery services, and background tasks.
+- **Backend tests:** Pytest coverage for API and delivery behavior.
+- **Frontend:** Shared interface components, dashboard pages, API connection, and styles.
+- **Postman:** Collection of API requests for manual testing.
+- **Docker Compose:** Configuration for running the application services together.
 
 ## Security and project scope
 
